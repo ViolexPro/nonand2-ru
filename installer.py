@@ -118,20 +118,25 @@ def window():
 
 if __name__ == '__main__':
     if len(sys.argv)==3 and sys.argv[1]=='--test-build':
-        app=window()
-        app.withdraw()
-        app.update()
-        app.destroy()
-        with tempfile.TemporaryDirectory() as t:
-            import shutil
-            root=Path(t)
-            data=root/'project_nonmp_Data'
-            data.mkdir()
-            for name in patch.DATA:
-                shutil.copyfile(Path(sys.argv[2])/name,data/name)
-            for undo in (False,False,True):
-                patch.apply(root,undo)
-                for name,details in patch.DATA.items():
-                    assert patch.digest(data/name)==details[0 if undo else 1]
+        try:
+            app=window()
+            app.withdraw()
+            app.update()
+            app.destroy()
+            with patch.workspace() as t:
+                import shutil
+                root=Path(t)
+                data=root/'project_nonmp_Data'
+                data.mkdir()
+                for name in patch.DATA:
+                    shutil.copyfile(Path(sys.argv[2])/name,data/name)
+                for undo in (False,False,True):
+                    patch.apply(root,undo)
+                    for name,details in patch.DATA.items():
+                        assert patch.digest(data/name)==details[0 if undo else 1]
+        except BaseException:
+            import traceback
+            Path('selftest-error.log').write_text(traceback.format_exc(),encoding='utf8')
+            raise SystemExit(1)
     else:
         window().mainloop()
