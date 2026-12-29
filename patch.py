@@ -1,6 +1,7 @@
 import hashlib, json, shutil, tempfile, subprocess
 from pathlib import Path
 import bsdiff4
+from revision import revise
 
 ROOT = Path(__file__).parent
 DATA = json.loads((ROOT/'data.json').read_text())
@@ -9,6 +10,21 @@ PREVIOUS = {'resources.assets': '6f641fa522a0ba82a6ae82156f5d540ace8cd10a4d2d5da
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+LOCAL = {'resources.assets': '210f4808a4ce8d7d52a4f2ae41895127d7709e8ad7db202995a0cb02625f97aa', 'sharedassets0.assets': '43447c224b3eabdaf7785eaed2e11d3be284329a20ca9f9daa1e75c50b2f20c7'}
+
+def generate(saved, name):
+    original, legacy, spans, edits = DATA[name]
+    buf = bytearray(saved.read_bytes())
+    if hashlib.sha256(buf).hexdigest() != original:
+        raise SystemExit('Резервная копия отличается от оригинала.')
+    source = b''.join(buf[i:i+n] for i,n in spans)
+    for i,value in edits:
+        buf[i] = value
+    buf.extend(bsdiff4.patch(source, (ROOT/(name+'.diff')).read_bytes()))
+    if hashlib.sha256(buf).hexdigest() != legacy:
+        raise SystemExit('Не удалось проверить базовый патч.')
+    return revise(buf, name, spans)
 
 def apply(path, undo=False):
     if b'project_nonmp.exe' in subprocess.check_output(['tasklist.exe','/FI','IMAGENAME eq project_nonmp.exe'], creationflags=subprocess.CREATE_NO_WINDOW).lower():
@@ -22,31 +38,30 @@ def apply(path, undo=False):
             dest = folder/name
             current = digest(dest)
             saved = backup/name
-            if current == (original if undo else translated):
-                if not undo and not saved.exists():
-                    raise SystemExit('Перевод уже установлен. Оригиналы можно вернуть через проверку файлов Steam.')
+            if current == original and undo:
                 continue
-            if current not in (PREVIOUS[name], translated if undo else original):
-                raise SystemExit('Другая версия игры или изменённые файлы. Установка отменена.')
-            if current == PREVIOUS[name] and not saved.exists():
-                raise SystemExit("Для обновления нужна резервная копия исходной игры. Проверьте файлы в Steam.")
             ready = stage/name
+            if current == original and not saved.exists():
+                backup.mkdir(exist_ok=True)
+                shutil.copyfile(dest, stage/'backup')
+                (stage/'backup').rename(saved)
+            if not saved.is_file() or digest(saved) != original:
+                raise SystemExit('Нужны оригинальные файлы совместимой версии. Проверьте файлы игры в Steam.')
+            known = (original, PREVIOUS[name], translated, LOCAL[name])
+            if not undo or current not in known:
+                payload = generate(saved, name)
+                expected = hashlib.sha256(payload).hexdigest()
+                if current == expected and not undo:
+                    continue
+                if current not in known and current != expected:
+                    raise SystemExit('Другая версия игры или изменённые файлы. Установка отменена.')
             if undo:
                 shutil.copyfile(saved, ready)
+                expected = original
             else:
-                backup.mkdir(exist_ok=True)
-                if not saved.exists():
-                    shutil.copyfile(dest, stage/'backup')
-                    (stage/'backup').rename(saved)
-                if digest(saved) != original:
-                    raise SystemExit('Резервная копия отличается от оригинала.')
-                buf = bytearray(saved.read_bytes())
-                source = b''.join(buf[i:i+n] for i,n in spans)
-                for i,value in edits:
-                    buf[i] = value
-                buf.extend(bsdiff4.patch(source, (ROOT/(name+'.diff')).read_bytes()))
-                ready.write_bytes(buf)
-            if digest(ready) != (original if undo else translated):
+                ready.write_bytes(payload)
+                del payload
+            if digest(ready) != expected:
                 raise SystemExit('Проверка подготовленных файлов не пройдена.')
             changes.append((dest,ready,current))
         done = []
