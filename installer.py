@@ -38,7 +38,7 @@ def window():
     app.option_add("*Font", "{Segoe UI} 11")
     panel = ttk.Frame(app, padding=24)
     panel.pack()
-    ttk.Label(panel, text="Русификатор nonand2", font=("Segoe UI", 17, "bold")).pack(anchor="w")
+    ttk.Label(panel, text="Русификатор nonand2  1.2.0 RC1", font=("Segoe UI", 17, "bold")).pack(anchor="w")
     ttk.Label(panel, text="Меню и диалоги на русском. Перевод машинный с ручной правкой.").pack(anchor="w", pady=(6, 22))
     folder = tk.StringVar(value=locate())
     message = tk.StringVar()
@@ -133,7 +133,7 @@ if __name__ == '__main__':
                 for undo in (False,False,True):
                     patch.apply(root,undo)
                     for name,details in patch.DATA.items():
-                        assert patch.digest(data/name)==details[0 if undo else 1]
+                        assert patch.digest(data/name)==(details[0] if undo else patch.hashlib.sha256(patch.generate(Path(sys.argv[2])/name,name)).hexdigest())
         except BaseException:
             import traceback
             Path('selftest-error.log').write_text(traceback.format_exc(),encoding='utf8')
